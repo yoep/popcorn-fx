@@ -134,6 +134,7 @@ mod tests {
 
     mod stream_state {
         use super::*;
+        use fx_callback::{MultiThreadedCallback, Subscription};
 
         #[tokio::test]
         async fn test_stream_state_request() {
@@ -141,6 +142,7 @@ mod tests {
             let filename = "lorem.mp4";
             let temp_dir = tempdir().unwrap();
             let temp_path = temp_dir.path().to_str().unwrap();
+            let callbacks = MultiThreadedCallback::new();
             let instance = Arc::new(PopcornFX::new(default_args(temp_path)).await.unwrap());
             let (incoming, outgoing) = create_channel_pair().await;
             let handler = StreamMessageHandler::new(instance.clone(), outgoing.clone());
@@ -151,6 +153,9 @@ mod tests {
                 .expect_filename()
                 .return_const(filename.to_string());
             resource.expect_state().return_const(StreamState::Streaming);
+            resource
+                .expect_subscribe()
+                .returning(move || callbacks.subscribe());
             instance
                 .stream_server()
                 .start_stream(resource)

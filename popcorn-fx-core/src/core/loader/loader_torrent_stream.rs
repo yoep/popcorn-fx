@@ -99,12 +99,20 @@ impl LoadingStrategy for TorrentStreamLoadingStrategy {
                     .subscribe_stream(stream.filename.as_str())
                     .await
                 {
-                    Err(e) => return LoadingResult::Err(LoadingError::StreamError(e)),
+                    Err(e) => {
+                        self.stream_server
+                            .stop_stream(stream.filename.as_str())
+                            .await;
+                        return LoadingResult::Err(LoadingError::StreamError(e));
+                    }
                     Ok(e) => e,
                 };
                 loop {
                     select! {
-                        _ = context.cancelled() => break,
+                        _ = context.cancelled() => {
+                            self.stream_server.stop_stream(stream.filename.as_str()).await;
+                            break
+                        },
                         event = receiver.recv() => {
                             if let Ok(event) = event {
                                 match self.handle_event(&*event, context).await {
@@ -113,9 +121,13 @@ impl LoadingStrategy for TorrentStreamLoadingStrategy {
                                             break;
                                         }
                                     },
-                                    Err(e) => return LoadingResult::Err(e),
+                                    Err(e) => {
+                                        self.stream_server.stop_stream(stream.filename.as_str()).await;
+                                        return LoadingResult::Err(e);
+                                    },
                                 }
                             } else {
+                                self.stream_server.stop_stream(stream.filename.as_str()).await;
                                 break;
                             }
                         }
@@ -161,8 +173,11 @@ mod tests {
 
     mod process {
         use super::*;
-        use crate::core::torrents::MockTorrent;
+        use crate::core::torrents::{MockTorrent, Torrent};
         use crate::create_loading_data;
+        use fx_callback::MultiThreadedCallback;
+        use fx_torrent::{Metrics, PiecePriority, TorrentState};
+        use std::collections::BTreeMap;
         use tokio::time::timeout;
 
         #[tokio::test]
@@ -201,7 +216,20 @@ mod tests {
             init_logger!();
             let filename = "MyTorrentFilename.mp4";
             let handle = TorrentHandle::new();
-            let torrent = create_torrent(handle);
+            let mut torrent = create_torrent(handle);
+            torrent
+                .expect_state()
+                .return_const(TorrentState::Downloading);
+            torrent.expect_piece_priorities().returning(|| {
+                vec![
+                    (0, PiecePriority::Normal),
+                    (1, PiecePriority::Normal),
+                    (2, PiecePriority::None),
+                ]
+                .into_iter()
+                .collect()
+            });
+            torrent.expect_stats().return_const(Metrics::new());
             let mut data = create_loading_data!(Box::new(torrent), filename);
             let (tx, rx) = oneshot::channel();
             let mut torrent_manager = MockTorrentManager::new();
@@ -212,10 +240,17 @@ mod tests {
                     let _ = tx.send(*handle);
                 });
             let stream_server = StreamServer::new().await.unwrap();
+            let callbacks = MultiThreadedCallback::new();
             let mut stream_resource = MockStreamingResource::new();
             stream_resource
                 .expect_filename()
                 .return_const(filename.to_string());
+            stream_resource
+                .expect_state()
+                .return_const(StreamState::Stopped);
+            stream_resource
+                .expect_subscribe()
+                .returning(move || callbacks.subscribe());
             let _ = stream_server.start_stream(stream_resource).await;
             let task = create_loading_task!();
             let context = task.context();

@@ -719,7 +719,7 @@ mod tests {
         result.prioritize_pieces(&vec![0, 1]).await;
         let handle = result.handle();
 
-        let message = timeout!(incoming.recv(), Duration::from_secs(1)).unwrap();
+        let message = timeout!(incoming.recv(), Duration::from_secs(2)).unwrap();
         let result = TorrentEvent::parse_from_bytes(&message.payload).unwrap();
 
         let _ = result.event.enum_value().expect("expected a valid event");

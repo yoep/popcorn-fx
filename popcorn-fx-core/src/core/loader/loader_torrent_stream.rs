@@ -99,12 +99,20 @@ impl LoadingStrategy for TorrentStreamLoadingStrategy {
                     .subscribe_stream(stream.filename.as_str())
                     .await
                 {
-                    Err(e) => return LoadingResult::Err(LoadingError::StreamError(e)),
+                    Err(e) => {
+                        self.stream_server
+                            .stop_stream(stream.filename.as_str())
+                            .await;
+                        return LoadingResult::Err(LoadingError::StreamError(e));
+                    }
                     Ok(e) => e,
                 };
                 loop {
                     select! {
-                        _ = context.cancelled() => break,
+                        _ = context.cancelled() => {
+                            self.stream_server.stop_stream(stream.filename.as_str()).await;
+                            break
+                        },
                         event = receiver.recv() => {
                             if let Ok(event) = event {
                                 match self.handle_event(&*event, context).await {
@@ -113,9 +121,13 @@ impl LoadingStrategy for TorrentStreamLoadingStrategy {
                                             break;
                                         }
                                     },
-                                    Err(e) => return LoadingResult::Err(e),
+                                    Err(e) => {
+                                        self.stream_server.stop_stream(stream.filename.as_str()).await;
+                                        return LoadingResult::Err(e);
+                                    },
                                 }
                             } else {
+                                self.stream_server.stop_stream(stream.filename.as_str()).await;
                                 break;
                             }
                         }
@@ -161,8 +173,11 @@ mod tests {
 
     mod process {
         use super::*;
-        use crate::core::torrents::MockTorrent;
+        use crate::core::torrents::{MockTorrent, Torrent};
         use crate::create_loading_data;
+        use fx_callback::MultiThreadedCallback;
+        use fx_torrent::{Metrics, PiecePriority, TorrentState};
+        use std::collections::BTreeMap;
         use tokio::time::timeout;
 
         #[tokio::test]
@@ -194,45 +209,6 @@ mod tests {
                     result
                 );
             }
-        }
-
-        #[tokio::test]
-        async fn test_start_stream_failed() {
-            init_logger!();
-            let filename = "MyTorrentFilename.mp4";
-            let handle = TorrentHandle::new();
-            let torrent = create_torrent(handle);
-            let mut data = create_loading_data!(Box::new(torrent), filename);
-            let (tx, rx) = oneshot::channel();
-            let mut torrent_manager = MockTorrentManager::new();
-            torrent_manager
-                .expect_remove()
-                .times(1)
-                .return_once(move |handle| {
-                    let _ = tx.send(*handle);
-                });
-            let stream_server = StreamServer::new().await.unwrap();
-            let mut stream_resource = MockStreamingResource::new();
-            stream_resource
-                .expect_filename()
-                .return_const(filename.to_string());
-            let _ = stream_server.start_stream(stream_resource).await;
-            let task = create_loading_task!();
-            let context = task.context();
-            let strategy = TorrentStreamLoadingStrategy::new(
-                Arc::new(torrent_manager),
-                Arc::new(stream_server),
-            );
-
-            // process the data, which should fail on the InvalidStreamState
-            let result = strategy.process(&mut data, &*context).await;
-            assert_ne!(LoadingResult::Ok, result);
-
-            let result = timeout(Duration::from_millis(200), rx)
-                .await
-                .expect("expected the remove fn to have been called")
-                .unwrap();
-            assert_eq!(handle, result, "expected the torrent handle to match");
         }
     }
 

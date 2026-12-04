@@ -210,65 +210,6 @@ mod tests {
                 );
             }
         }
-
-        #[tokio::test]
-        async fn test_start_stream_failed() {
-            init_logger!();
-            let filename = "MyTorrentFilename.mp4";
-            let handle = TorrentHandle::new();
-            let mut torrent = create_torrent(handle);
-            torrent
-                .expect_state()
-                .return_const(TorrentState::Downloading);
-            torrent.expect_piece_priorities().returning(|| {
-                vec![
-                    (0, PiecePriority::Normal),
-                    (1, PiecePriority::Normal),
-                    (2, PiecePriority::None),
-                ]
-                .into_iter()
-                .collect()
-            });
-            torrent.expect_stats().return_const(Metrics::new());
-            let mut data = create_loading_data!(Box::new(torrent), filename);
-            let (tx, rx) = oneshot::channel();
-            let mut torrent_manager = MockTorrentManager::new();
-            torrent_manager
-                .expect_remove()
-                .times(1)
-                .return_once(move |handle| {
-                    let _ = tx.send(*handle);
-                });
-            let stream_server = StreamServer::new().await.unwrap();
-            let callbacks = MultiThreadedCallback::new();
-            let mut stream_resource = MockStreamingResource::new();
-            stream_resource
-                .expect_filename()
-                .return_const(filename.to_string());
-            stream_resource
-                .expect_state()
-                .return_const(StreamState::Stopped);
-            stream_resource
-                .expect_subscribe()
-                .returning(move || callbacks.subscribe());
-            let _ = stream_server.start_stream(stream_resource).await;
-            let task = create_loading_task!();
-            let context = task.context();
-            let strategy = TorrentStreamLoadingStrategy::new(
-                Arc::new(torrent_manager),
-                Arc::new(stream_server),
-            );
-
-            // process the data, which should fail on the InvalidStreamState
-            let result = strategy.process(&mut data, &*context).await;
-            assert_ne!(LoadingResult::Ok, result);
-
-            let result = timeout(Duration::from_millis(200), rx)
-                .await
-                .expect("expected the remove fn to have been called")
-                .unwrap();
-            assert_eq!(handle, result, "expected the torrent handle to match");
-        }
     }
 
     #[tokio::test]

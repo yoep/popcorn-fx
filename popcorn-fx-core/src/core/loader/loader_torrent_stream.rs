@@ -87,7 +87,15 @@ impl LoadingStrategy for TorrentStreamLoadingStrategy {
         trace!("Processing torrent stream for {:?}", torrent);
         context.send_event(LoadingEvent::StateChanged(LoadingState::Starting));
         let resource =
-            TorrentStreamingResource::new(filename, torrent, self.torrent_manager.clone()).await;
+            match TorrentStreamingResource::new(filename, torrent, self.torrent_manager.clone())
+                .await
+            {
+                Ok(resource) => resource,
+                Err(e) => {
+                    self.torrent_manager.remove(&torrent_handle).await;
+                    return LoadingResult::Err(LoadingError::StreamError(e));
+                }
+            };
         match self.stream_server.start_stream(resource).await {
             Ok(stream) => {
                 trace!("Updating playlist item url to stream {}", stream.url());
@@ -168,17 +176,48 @@ mod tests {
     use crate::{create_loading_data, create_loading_task};
     use fx_callback::Callback;
     use fx_torrent::TorrentFileInfo;
-    use std::time::Duration;
-    use tokio::sync::{broadcast, oneshot};
+    use tokio::sync::broadcast;
 
     mod process {
         use super::*;
-        use crate::core::torrents::{MockTorrent, Torrent};
+        use crate::core::torrents::MockTorrent;
         use crate::create_loading_data;
-        use fx_callback::MultiThreadedCallback;
-        use fx_torrent::{Metrics, PiecePriority, TorrentState};
-        use std::collections::BTreeMap;
-        use tokio::time::timeout;
+
+        #[tokio::test]
+        async fn test_torrent_file_not_found() {
+            init_logger!();
+            let handle = TorrentHandle::new();
+            let filename = "UnknownFile.mp4";
+            let mut torrent = MockTorrent::new();
+            torrent.expect_handle().return_const(handle);
+            torrent.expect_file_by_name().returning(|_| None);
+            let mut data = create_loading_data!(Box::new(torrent), filename);
+            let mut torrent_manager = MockTorrentManager::new();
+            torrent_manager
+                .expect_remove()
+                .withf(move |e| *e == handle)
+                .times(1)
+                .return_const(());
+            let stream_server = Arc::new(StreamServer::new().await.unwrap());
+            let task = create_loading_task!();
+            let context = task.context();
+            let strategy =
+                TorrentStreamLoadingStrategy::new(Arc::new(torrent_manager), stream_server.clone());
+
+            let result = strategy.process(&mut data, &*context).await;
+
+            assert_eq!(
+                LoadingResult::Err(LoadingError::StreamError(stream::Error::NotFound(
+                    filename.to_string()
+                ))),
+                result
+            );
+            assert_eq!(
+                Err(stream::Error::NotFound(filename.to_string())),
+                stream_server.state(filename).await,
+                "expected no stream to have been started"
+            );
+        }
 
         #[tokio::test]
         async fn test_torrent_file_unknown() {

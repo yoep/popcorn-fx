@@ -37,8 +37,6 @@ jobs:
           cache: 'maven'
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
-        with:
-          shared-key: "main-linux"
       - name: Prepare packaging
         run: make prerequisites
       - name: Package
@@ -69,8 +67,6 @@ jobs:
           cache: 'maven'
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
-        with:
-          shared-key: "main-linux"
       - name: Prepare packaging
         run: make prerequisites
       - name: Package
@@ -101,8 +97,6 @@ jobs:
           cache: 'maven'
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
-        with:
-          shared-key: "main-macos"
       - name: Prepare packaging
         run: make prerequisites
       - name: Package
@@ -131,8 +125,6 @@ jobs:
           cache: 'maven'
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
-        with:
-          shared-key: "main-macos"
       - name: Prepare packaging
         run: make prerequisites
       - name: Package

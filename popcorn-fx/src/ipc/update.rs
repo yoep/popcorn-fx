@@ -2,9 +2,9 @@ use crate::fx::PopcornFX;
 use crate::ipc::proto::message::{response, FxMessage};
 use crate::ipc::proto::update::{
     update, GetUpdateInfoRequest, GetUpdateInfoResponse, GetUpdateStateRequest,
-    GetUpdateStateResponse, RefreshUpdateInfoRequest, StartUpdateDownloadRequest,
-    StartUpdateDownloadResponse, StartUpdateInstallationRequest, StartUpdateInstallationResponse,
-    UpdateEvent,
+    GetUpdateStateResponse, RefreshUpdateInfoRequest, RefreshUpdateInfoResponse,
+    StartUpdateDownloadRequest, StartUpdateDownloadResponse, StartUpdateInstallationRequest,
+    StartUpdateInstallationResponse, UpdateEvent,
 };
 use crate::ipc::{Error, IpcChannel, MessageHandler};
 use async_trait::async_trait;
@@ -96,7 +96,30 @@ impl MessageHandler for UpdateMessageHandler {
                     .await?;
             }
             RefreshUpdateInfoRequest::NAME => {
-                self.instance.updater().check_for_updates().await;
+                let response: RefreshUpdateInfoResponse;
+
+                match self.instance.updater().check_for_updates().await {
+                    Ok(update_available) => {
+                        response = RefreshUpdateInfoResponse {
+                            result: response::Result::OK.into(),
+                            update_available: Some(update_available),
+                            error: Default::default(),
+                            special_fields: Default::default(),
+                        };
+                    }
+                    Err(e) => {
+                        response = RefreshUpdateInfoResponse {
+                            result: response::Result::ERROR.into(),
+                            update_available: None,
+                            error: MessageField::some(update::Error::from(&e)),
+                            special_fields: Default::default(),
+                        };
+                    }
+                }
+
+                channel
+                    .send_reply(&message, response, RefreshUpdateInfoResponse::NAME)
+                    .await?;
             }
             StartUpdateDownloadRequest::NAME => {
                 let response: StartUpdateDownloadResponse;
@@ -242,8 +265,8 @@ mod tests {
         let (incoming, outgoing) = create_channel_pair().await;
         let handler = UpdateMessageHandler::new(Arc::clone(&instance), outgoing.clone());
 
-        incoming
-            .send(
+        let response = incoming
+            .get(
                 RefreshUpdateInfoRequest::new(),
                 RefreshUpdateInfoRequest::NAME,
             )
@@ -258,6 +281,12 @@ mod tests {
             result,
             "expected the message to have been process successfully"
         );
+
+        let response =
+            timeout!(response, Duration::from_secs(5)).expect("expected to have received a reply");
+
+        let _ = RefreshUpdateInfoResponse::parse_from_bytes(&response.payload)
+            .expect("expected a valid response");
     }
 
     #[tokio::test]

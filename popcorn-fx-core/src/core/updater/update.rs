@@ -207,15 +207,17 @@ impl Updater {
 
     /// Poll the update channel for new versions.
     ///
-    /// If the updater state is [UpdateState::CheckingForNewVersion], then the call will be ignored.
-    pub async fn check_for_updates(&self) {
-        let state = self.state().await;
-        if state == UpdateState::CheckingForNewVersion {
-            debug!("Updater is already checking for new version, ignoring check_for_updates");
-            return;
-        }
-
-        self.sender.fire_and_forget(UpdateCommand::Poll).await;
+    /// This will always query the channel for the latest release information.
+    ///
+    /// # Returns
+    ///
+    /// Returns `true` when a new update is available, `false` when the application is up-to-date,
+    /// or an error when the check failed.
+    pub async fn check_for_updates(&self) -> Result<bool> {
+        self.sender
+            .send(|tx| UpdateCommand::Poll { response: tx })
+            .await
+            .await
     }
 }
 
@@ -338,7 +340,9 @@ enum UpdateCommand {
     },
     Download,
     Install,
-    Poll,
+    Poll {
+        response: Reply<Result<bool>>,
+    },
 }
 
 /// Manages the update process by handling configurations, platform-specific data,
@@ -417,8 +421,9 @@ impl InnerUpdater {
             }
             UpdateCommand::Download => self.download().await,
             UpdateCommand::Install => self.install().await,
-            UpdateCommand::Poll => {
-                let _ = self.poll().await;
+            UpdateCommand::Poll { response } => {
+                let result = self.poll().await;
+                response.send(result.map(|_| self.state == UpdateState::UpdateAvailable));
             }
         }
     }
@@ -449,11 +454,21 @@ impl InnerUpdater {
                     .join(UPDATE_INFO_FILE)
                     .map_err(|e| Error::Io(io::Error::new(io::ErrorKind::InvalidData, e)))?;
                 let response = self.poll_info_from_url(url).await?;
-                let version_info = Self::handle_query_response(response).await?;
+                let version_info = match Self::handle_query_response(response).await {
+                    Ok(version_info) => version_info,
+                    Err(e) => {
+                        self.update_state(UpdateState::Error);
+                        return Err(e);
+                    }
+                };
 
-                self.update_version_info(&version_info)
-                    .await
-                    .map(|_| version_info)
+                if let Err(e) = self.update_version_info(&version_info).await {
+                    error!("Failed to process update info, {}", e);
+                    self.update_state(UpdateState::Error);
+                    return Err(e);
+                }
+
+                Ok(version_info)
             }
             Err(e) => {
                 error!("Failed to poll update channel, {}", e);
@@ -469,37 +484,44 @@ impl InnerUpdater {
     }
 
     async fn create_update_tasks(&mut self, version_info: &VersionInfo) -> Result<()> {
+        // discard the tasks of any previous check
+        self.tasks.clear();
+
         let platform_identifier = self.platform_identifier();
-        let current_version = Self::current_application_version();
-        let application_version =
+        let current_app_version = Self::current_application_version();
+        let upstream_app_version =
             Version::parse(version_info.application.version()).map_err(|e| {
                 Error::InvalidApplicationVersion(
                     version_info.application.version().to_string(),
                     e.to_string(),
                 )
             })?;
-        let runtime_version = Version::parse(version_info.runtime.version()).map_err(|e| {
-            Error::InvalidRuntimeVersion(version_info.runtime.version().to_string(), e.to_string())
-        })?;
+        let upstream_runtime_version =
+            Version::parse(version_info.runtime.version()).map_err(|e| {
+                Error::InvalidRuntimeVersion(
+                    version_info.runtime.version().to_string(),
+                    e.to_string(),
+                )
+            })?;
 
         debug!(
-            "Checking channel app version {} against local version {}",
-            current_version.to_string(),
-            application_version.to_string()
+            "Checking upstream application version {} against local version {}",
+            upstream_app_version.to_string(),
+            current_app_version.to_string(),
         );
         if self
-            .is_application_update_available(version_info, &application_version)
+            .is_application_update_available(version_info, &upstream_app_version)
             .await
         {
             info!(
                 "New application version {} is available",
-                application_version
+                upstream_app_version
             );
             self.tasks.push(
                 UpdateTask::builder()
-                    .current_version(current_version)
-                    .install_directory(application_version.to_string())
-                    .new_version(application_version)
+                    .current_version(current_app_version)
+                    .install_directory(upstream_app_version.to_string())
+                    .new_version(upstream_app_version)
                     .download_link(Self::convert_download_link_to_url(
                         version_info
                             .application
@@ -512,15 +534,18 @@ impl InnerUpdater {
         }
 
         debug!(
-            "Checking channel runtime version {} against local version {}",
+            "Checking upstream runtime version {} against local version {}",
+            upstream_runtime_version.to_string(),
             self.launcher_options.runtime_version,
-            runtime_version.to_string()
         );
         if self
-            .is_runtime_update_available(version_info, &runtime_version)
+            .is_runtime_update_available(version_info, &upstream_runtime_version)
             .await
         {
-            info!("New runtime version {} is available", runtime_version);
+            info!(
+                "New runtime version {} is available",
+                upstream_runtime_version
+            );
             self.tasks.push(
                 UpdateTask::builder()
                     .current_version(
@@ -533,7 +558,7 @@ impl InnerUpdater {
                             },
                         )?,
                     )
-                    .new_version(runtime_version)
+                    .new_version(upstream_runtime_version)
                     .download_link(Self::convert_download_link_to_url(
                         version_info
                             .runtime
@@ -569,10 +594,11 @@ impl InnerUpdater {
         self.callbacks.invoke(UpdateEvent::StateChanged(new_state));
     }
 
-    async fn poll_info_from_url(&self, url: Url) -> Result<Response> {
+    async fn poll_info_from_url(&mut self, url: Url) -> Result<Response> {
         debug!("Polling update information from {}", url.as_str());
         self.client.get(url.clone()).send().await.map_err(|e| {
             error!("Failed to poll update channel, {}", e);
+            self.update_state(UpdateState::Error);
             Error::InvalidUpdateChannel(url.to_string())
         })
     }
@@ -1485,7 +1511,8 @@ mod test {
             }
         });
 
-        updater.check_for_updates().await;
+        let result = updater.check_for_updates().await;
+        assert_eq!(Ok(false), result);
 
         // wait for the updating check to start
         let result =
@@ -1529,12 +1556,36 @@ mod test {
             then.status(302);
         });
 
-        updater.check_for_updates().await;
+        let result = updater.check_for_updates().await;
+        assert_eq!(Ok(true), result);
 
         let result = recv_timeout!(&mut rx, Duration::from_millis(200));
         assert_eq!(UpdateState::CheckingForNewVersion, result);
         let result = recv_timeout!(&mut rx, Duration::from_millis(200));
         assert_eq!(UpdateState::UpdateAvailable, result);
+    }
+
+    #[tokio::test]
+    async fn test_check_for_updates_invalid_response() {
+        init_logger!();
+        let temp_dir = tempdir().unwrap();
+        let temp_path = temp_dir.path().to_str().unwrap();
+        let (server, settings) = create_server_and_settings(temp_path);
+        server.mock(|when, then| {
+            when.method(GET).path(format!("/{}", UPDATE_INFO_FILE));
+            then.status(500);
+        });
+        let updater = Updater::builder()
+            .settings(settings)
+            .platform(default_platform_info())
+            .data_path(temp_path)
+            .build()
+            .unwrap();
+
+        let result = updater.check_for_updates().await;
+
+        assert!(result.is_err(), "expected an error, but got {:?}", result);
+        assert_eq!(UpdateState::Error, updater.state().await);
     }
 
     #[tokio::test]
@@ -1562,7 +1613,7 @@ mod test {
             }
         });
 
-        updater.check_for_updates().await;
+        let _ = updater.check_for_updates().await;
 
         let event = recv_timeout!(&mut rx, Duration::from_millis(300));
         match event {
@@ -1596,7 +1647,7 @@ mod test {
             }
         });
 
-        updater.check_for_updates().await;
+        let _ = updater.check_for_updates().await;
 
         let event = recv_timeout!(&mut rx, Duration::from_millis(300));
         match event {

@@ -294,33 +294,10 @@
                     <argLine>
                         @{argLine}
                         -javaagent:${org.mockito:mockito-core:jar}
+                        --add-reads application.backend=org.junit.jupiter.api
                         --add-reads application.ui=org.junit.jupiter.api
                         --add-opens javafx.graphics/com.sun.javafx.application=ALL-UNNAMED
                         --add-opens javafx.base/com.sun.javafx.beans=ALL-UNNAMED
-                        --add-opens application.backend/com.github.yoep.popcorn.backend.adapters.player.listeners=ALL-UNNAMED
-                        --add-opens application.backend/com.github.yoep.popcorn.backend.adapters.player=ALL-UNNAMED
-                        --add-opens application.backend/com.github.yoep.popcorn.backend.adapters.torrent=ALL-UNNAMED
-                        --add-opens application.backend/com.github.yoep.popcorn.backend.controls=ALL-UNNAMED
-                        --add-opens application.backend/com.github.yoep.popcorn.backend.events=ALL-UNNAMED
-                        --add-opens application.backend/com.github.yoep.popcorn.backend.info=ALL-UNNAMED
-                        --add-opens application.backend/com.github.yoep.popcorn.backend.lib.ipc.protobuf=ALL-UNNAMED
-                        --add-opens application.backend/com.github.yoep.popcorn.backend.lib=ALL-UNNAMED
-                        --add-opens application.backend/com.github.yoep.popcorn.backend.loader=ALL-UNNAMED
-                        --add-opens application.backend/com.github.yoep.popcorn.backend.logging=ALL-UNNAMED
-                        --add-opens application.backend/com.github.yoep.popcorn.backend.media.favorites=ALL-UNNAMED
-                        --add-opens application.backend/com.github.yoep.popcorn.backend.media.providers=ALL-UNNAMED
-                        --add-opens application.backend/com.github.yoep.popcorn.backend.media.tracking=ALL-UNNAMED
-                        --add-opens application.backend/com.github.yoep.popcorn.backend.media.watched=ALL-UNNAMED
-                        --add-opens application.backend/com.github.yoep.popcorn.backend.media=ALL-UNNAMED
-                        --add-opens application.backend/com.github.yoep.popcorn.backend.player=ALL-UNNAMED
-                        --add-opens application.backend/com.github.yoep.popcorn.backend.playlists=ALL-UNNAMED
-                        --add-opens application.backend/com.github.yoep.popcorn.backend.services=ALL-UNNAMED
-                        --add-opens application.backend/com.github.yoep.popcorn.backend.settings=ALL-UNNAMED
-                        --add-opens application.backend/com.github.yoep.popcorn.backend.subtitles=ALL-UNNAMED
-                        --add-opens application.backend/com.github.yoep.popcorn.backend.torrent=ALL-UNNAMED
-                        --add-opens application.backend/com.github.yoep.popcorn.backend.updater=ALL-UNNAMED
-                        --add-opens application.backend/com.github.yoep.popcorn.backend.utils=ALL-UNNAMED
-                        --add-opens application.backend/com.github.yoep.popcorn.backend=ALL-UNNAMED
                         --add-opens application.ui/com.github.yoep.popcorn.ui.font.controls=ALL-UNNAMED
                         --add-opens application.ui/com.github.yoep.popcorn.ui.font=ALL-UNNAMED
                         --add-opens application.ui/com.github.yoep.popcorn.ui.info=ALL-UNNAMED

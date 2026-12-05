@@ -1,7 +1,10 @@
 package com.github.yoep.popcorn.ui.view.controllers.common.sections;
 
+import com.github.yoep.popcorn.backend.events.ErrorNotificationEvent;
 import com.github.yoep.popcorn.backend.events.EventPublisher;
+import com.github.yoep.popcorn.backend.events.NotificationEvent;
 import com.github.yoep.popcorn.backend.lib.FxChannel;
+import com.github.yoep.popcorn.backend.lib.FxLibException;
 import com.github.yoep.popcorn.backend.lib.ipc.protobuf.GetApplicationVersionRequest;
 import com.github.yoep.popcorn.backend.lib.ipc.protobuf.GetApplicationVersionResponse;
 import com.github.yoep.popcorn.backend.lib.ipc.protobuf.Update;
@@ -12,6 +15,7 @@ import com.github.yoep.popcorn.backend.updater.UpdateService;
 import com.github.yoep.popcorn.backend.utils.LocaleText;
 import com.github.yoep.popcorn.ui.events.CloseAboutEvent;
 import com.github.yoep.popcorn.ui.events.ShowUpdateEvent;
+import com.github.yoep.popcorn.ui.events.SuccessNotificationEvent;
 import com.github.yoep.popcorn.ui.font.controls.Icon;
 import com.github.yoep.popcorn.ui.view.controls.ImageCover;
 import com.github.yoep.popcorn.ui.view.services.AboutSectionService;
@@ -26,6 +30,7 @@ import javafx.scene.input.MouseEvent;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.Spy;
 import org.mockito.junit.jupiter.MockitoExtension;
@@ -41,6 +46,7 @@ import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicReference;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.mockito.Mockito.*;
 
 @ExtendWith({MockitoExtension.class, ApplicationExtension.class})
@@ -160,6 +166,7 @@ class AboutSectionControllerTest {
     void testOnUpdateClickedAndStateIsNoUpdateAvailable() {
         var event = mock(MouseEvent.class);
         when(updateService.getState()).thenReturn(CompletableFuture.completedFuture(Update.State.NO_UPDATE_AVAILABLE));
+        when(updateService.checkForUpdates()).thenReturn(new CompletableFuture<>());
         when(localeText.get(UpdateMessage.CHECK_FOR_NEW_UPDATES)).thenReturn("lorem");
         when(imageService.loadResource(isA(String.class))).thenReturn(new CompletableFuture<>());
         controller.initialize(url, resourceBundle);
@@ -168,6 +175,57 @@ class AboutSectionControllerTest {
 
         verify(event).consume();
         verify(updateService).checkForUpdates();
+    }
+
+    @Test
+    void testOnUpdateClickedShouldNotifyWhenOnLatestVersion() {
+        var text = "latest version";
+        when(updateService.checkForUpdates()).thenReturn(CompletableFuture.completedFuture(false));
+        when(localeText.get(UpdateMessage.LATEST_VERSION)).thenReturn(text);
+        initializeWithoutUpdate();
+
+        controller.onUpdateClicked(mock(MouseEvent.class));
+
+        var captor = ArgumentCaptor.forClass(SuccessNotificationEvent.class);
+        verify(eventPublisher).publish(captor.capture());
+        assertInstanceOf(SuccessNotificationEvent.class, captor.getValue());
+        assertEquals(text, captor.getValue().getText());
+    }
+
+    @Test
+    void testOnUpdateClickedShouldNotNotifyWhenUpdateIsAvailable() {
+        when(updateService.checkForUpdates()).thenReturn(CompletableFuture.completedFuture(true));
+        initializeWithoutUpdate();
+
+        controller.onUpdateClicked(mock(MouseEvent.class));
+
+        verify(updateService).checkForUpdates();
+        verify(eventPublisher, never()).publish(isA(NotificationEvent.class));
+    }
+
+    @Test
+    void testOnUpdateClickedShouldNotifyWhenCheckFailed() {
+        var text = "update error";
+        when(updateService.checkForUpdates()).thenReturn(CompletableFuture.failedFuture(new FxLibException("my error")));
+        when(localeText.get(UpdateMessage.ERROR)).thenReturn(text);
+        initializeWithoutUpdate();
+
+        controller.onUpdateClicked(mock(MouseEvent.class));
+
+        verifyErrorNotification(text);
+    }
+
+    @Test
+    void testOnUpdateClickedShouldNotifyWhenStateCannotBeRetrieved() {
+        var text = "update error";
+        when(localeText.get(UpdateMessage.ERROR)).thenReturn(text);
+        initializeWithoutUpdate();
+        when(updateService.getState()).thenReturn(CompletableFuture.failedFuture(new FxLibException("my error")));
+
+        controller.onUpdateClicked(mock(MouseEvent.class));
+
+        verify(updateService, never()).checkForUpdates();
+        verifyErrorNotification(text);
     }
 
     @Test
@@ -214,5 +272,20 @@ class AboutSectionControllerTest {
                 .build());
         WaitForAsyncUtils.waitForFxEvents();
         assertEquals("Download", controller.updateButton.getText());
+    }
+
+    private void initializeWithoutUpdate() {
+        when(updateService.getState()).thenReturn(CompletableFuture.completedFuture(Update.State.NO_UPDATE_AVAILABLE));
+        when(localeText.get(UpdateMessage.CHECK_FOR_NEW_UPDATES)).thenReturn("lorem");
+        when(imageService.loadResource(isA(String.class))).thenReturn(new CompletableFuture<>());
+        controller.initialize(url, resourceBundle);
+        WaitForAsyncUtils.waitForFxEvents();
+    }
+
+    private void verifyErrorNotification(String text) {
+        var captor = ArgumentCaptor.forClass(ErrorNotificationEvent.class);
+        verify(eventPublisher).publish(captor.capture());
+        assertInstanceOf(ErrorNotificationEvent.class, captor.getValue());
+        assertEquals(text, captor.getValue().getText());
     }
 }

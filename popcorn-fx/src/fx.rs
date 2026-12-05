@@ -361,8 +361,13 @@ impl PopcornFX {
             }
         });
 
-        // Start checking for new updates
-        updater.check_for_updates().await;
+        // Start checking for new updates without blocking the application instance creation
+        let updater_async = updater.clone();
+        tokio::spawn(async move {
+            if let Err(e) = updater_async.check_for_updates().await {
+                error!("Failed to check for updates, {}", e);
+            }
+        });
 
         Ok(Self {
             auto_resume_service,

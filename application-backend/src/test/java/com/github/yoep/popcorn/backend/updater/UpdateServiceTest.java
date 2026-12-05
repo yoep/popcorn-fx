@@ -6,6 +6,7 @@ import com.github.yoep.popcorn.backend.events.InfoNotificationEvent;
 import com.github.yoep.popcorn.backend.events.NotificationEvent;
 import com.github.yoep.popcorn.backend.lib.FxCallback;
 import com.github.yoep.popcorn.backend.lib.FxChannel;
+import com.github.yoep.popcorn.backend.lib.FxLibException;
 import com.github.yoep.popcorn.backend.lib.ipc.protobuf.*;
 import com.github.yoep.popcorn.backend.messages.UpdateMessage;
 import com.github.yoep.popcorn.backend.utils.LocaleText;
@@ -21,7 +22,7 @@ import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.atomic.AtomicReference;
 
-import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
 
 @ExtendWith(MockitoExtension.class)
@@ -172,9 +173,44 @@ class UpdateServiceTest {
     }
 
     @Test
-    void testCheckForUpdates() {
-        service.checkForUpdates();
+    void testCheckForUpdates_whenUpdateIsAvailable_shouldReturnTrue() {
+        when(fxChannel.send(isA(RefreshUpdateInfoRequest.class), isA(Parser.class)))
+                .thenReturn(CompletableFuture.completedFuture(RefreshUpdateInfoResponse.newBuilder()
+                        .setResult(Response.Result.OK)
+                        .setUpdateAvailable(true)
+                        .build()));
 
-        verify(fxChannel).send(isA(RefreshUpdateInfoRequest.class));
+        var result = service.checkForUpdates().resultNow();
+
+        assertTrue(result, "expected an update to be available");
+    }
+
+    @Test
+    void testCheckForUpdates_whenNoUpdateIsAvailable_shouldReturnFalse() {
+        when(fxChannel.send(isA(RefreshUpdateInfoRequest.class), isA(Parser.class)))
+                .thenReturn(CompletableFuture.completedFuture(RefreshUpdateInfoResponse.newBuilder()
+                        .setResult(Response.Result.OK)
+                        .setUpdateAvailable(false)
+                        .build()));
+
+        var result = service.checkForUpdates().resultNow();
+
+        assertFalse(result, "expected no update to be available");
+    }
+
+    @Test
+    void testCheckForUpdates_whenCheckFailed_shouldCompleteExceptionally() {
+        when(fxChannel.send(isA(RefreshUpdateInfoRequest.class), isA(Parser.class)))
+                .thenReturn(CompletableFuture.completedFuture(RefreshUpdateInfoResponse.newBuilder()
+                        .setResult(Response.Result.ERROR)
+                        .setError(Update.Error.newBuilder()
+                                .setType(Update.Error.Type.RESPONSE)
+                                .build())
+                        .build()));
+
+        var result = service.checkForUpdates();
+
+        assertTrue(result.isCompletedExceptionally(), "expected the future to have failed");
+        assertInstanceOf(FxLibException.class, result.exceptionNow());
     }
 }

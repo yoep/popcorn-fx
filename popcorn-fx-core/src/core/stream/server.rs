@@ -14,7 +14,7 @@ use axum::routing::{get, head};
 use axum::{http, Router};
 use fx_callback::{Callback, MultiThreadedCallback, Subscription};
 use itertools::Itertools;
-use log::{debug, error, trace, warn};
+use log::{debug, error, info, trace, warn};
 use std::collections::HashMap;
 use std::fmt::Debug;
 use std::net::{Ipv4Addr, SocketAddr};
@@ -556,12 +556,13 @@ impl StreamServerContext {
             });
         }
 
-        let url = self.build_url(resource.filename())?;
-
-        debug!("Starting {} stream on {}", resource.filename(), &url);
         let filename = resource.filename().to_string();
+        let url = self.build_url(&filename)?;
+
+        debug!("Stream server added {}", filename);
         self.streams.insert(filename.clone(), resource);
 
+        info!("Streaming {} on {}", &filename, &url);
         let stream = ServerStream { url, filename };
         self.invoke_event(StreamServerEvent::StreamStarted(stream.clone()));
         Ok(stream)

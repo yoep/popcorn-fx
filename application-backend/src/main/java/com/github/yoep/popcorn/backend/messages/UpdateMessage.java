@@ -11,6 +11,7 @@ public enum UpdateMessage implements Message {
     UPDATE_AVAILABLE("update_available"),
     DOWNLOAD_UPDATE("download_update"),
     NEW_VERSION("new_version"),
+    LATEST_VERSION("update_latest_version"),
     STARTING_DOWNLOAD("update_state_starting_download"),
     DOWNLOADING("update_state_downloading"),
     DOWNLOAD_FINISHED("update_state_download_finished"),

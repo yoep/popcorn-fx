@@ -1,5 +1,6 @@
 package com.github.yoep.popcorn.ui.view.controllers.common.sections;
 
+import com.github.yoep.popcorn.backend.events.ErrorNotificationEvent;
 import com.github.yoep.popcorn.backend.events.EventPublisher;
 import com.github.yoep.popcorn.backend.events.ShowAboutEvent;
 import com.github.yoep.popcorn.backend.info.ComponentInfo;
@@ -14,6 +15,7 @@ import com.github.yoep.popcorn.backend.updater.UpdateService;
 import com.github.yoep.popcorn.backend.utils.LocaleText;
 import com.github.yoep.popcorn.ui.events.CloseAboutEvent;
 import com.github.yoep.popcorn.ui.events.ShowUpdateEvent;
+import com.github.yoep.popcorn.ui.events.SuccessNotificationEvent;
 import com.github.yoep.popcorn.ui.font.controls.Icon;
 import com.github.yoep.popcorn.ui.view.controls.AboutDetails;
 import com.github.yoep.popcorn.ui.view.controls.ImageCover;
@@ -169,15 +171,31 @@ public class AboutSectionController implements Initializable {
     private void onUpdateAction() {
         updateService.getState().whenComplete((state, throwable) -> {
             if (throwable == null) {
-                if (state == Update.State.UPDATE_AVAILABLE) {
-                    eventPublisher.publish(new ShowUpdateEvent(this));
-                } else {
-                    updateService.checkForUpdates();
-                }
+                onUpdateState(state);
             } else {
                 log.error("Failed to get update state", throwable);
+                eventPublisher.publish(new ErrorNotificationEvent(this, localeText.get(UpdateMessage.ERROR)));
             }
         });
+    }
+
+    private void onUpdateState(Update.State state) {
+        if (state == Update.State.UPDATE_AVAILABLE) {
+            eventPublisher.publish(new ShowUpdateEvent(this));
+        } else {
+            updateService.checkForUpdates().whenComplete((isUpdateAvailable, throwable) -> {
+                if (throwable == null) {
+                    // the update available notification is already published by the UpdateService
+                    // so don't publish/show it twice
+                    if (!isUpdateAvailable) {
+                        eventPublisher.publish(new SuccessNotificationEvent(this, localeText.get(UpdateMessage.LATEST_VERSION)));
+                    }
+                } else {
+                    log.error("Failed to check for updates", throwable);
+                    eventPublisher.publish(new ErrorNotificationEvent(this, localeText.get(UpdateMessage.ERROR)));
+                }
+            });
+        }
     }
 
     @FXML

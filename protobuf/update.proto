@@ -101,6 +101,12 @@ message GetUpdateInfoResponse {
 
 message RefreshUpdateInfoRequest {}
 
+message RefreshUpdateInfoResponse {
+  Response.Result result = 1;
+  optional bool update_available = 2;
+  optional Update.Error error = 3;
+}
+
 message StartUpdateDownloadRequest {}
 
 message StartUpdateDownloadResponse {

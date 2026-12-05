@@ -5,6 +5,7 @@ import com.github.yoep.popcorn.backend.events.EventPublisher;
 import com.github.yoep.popcorn.backend.events.InfoNotificationEvent;
 import com.github.yoep.popcorn.backend.events.ShowAboutEvent;
 import com.github.yoep.popcorn.backend.lib.FxChannel;
+import com.github.yoep.popcorn.backend.lib.FxLibException;
 import com.github.yoep.popcorn.backend.lib.ipc.protobuf.*;
 import com.github.yoep.popcorn.backend.messages.UpdateMessage;
 import com.github.yoep.popcorn.backend.services.AbstractListenerService;
@@ -89,8 +90,21 @@ public class UpdateService extends AbstractListenerService<UpdateEventListener> 
                 });
     }
 
-    public void checkForUpdates() {
-        fxChannel.send(RefreshUpdateInfoRequest.getDefaultInstance());
+    /**
+     * Check if a new version update is available within the upstream channel.
+     *
+     * @return Returns true when a new update is available, else false.
+     */
+    public CompletableFuture<Boolean> checkForUpdates() {
+        return fxChannel.send(RefreshUpdateInfoRequest.getDefaultInstance(), RefreshUpdateInfoResponse.parser())
+                .thenApply(response -> {
+                    if (response.getResult() == Response.Result.OK) {
+                        return response.getUpdateAvailable();
+                    } else {
+                        log.error("Failed to check for updates, {}", response.getError());
+                        throw new FxLibException(response.getError().toString());
+                    }
+                });
     }
 
     //endregion
@@ -119,8 +133,9 @@ public class UpdateService extends AbstractListenerService<UpdateEventListener> 
 
     private void onStateChanged(Update.State state) {
         switch (state) {
-            case UPDATE_AVAILABLE -> eventPublisher.publish(new InfoNotificationEvent(this, localeText.get(UpdateMessage.UPDATE_AVAILABLE),
-                    () -> eventPublisher.publish(new ShowAboutEvent(this))));
+            case UPDATE_AVAILABLE ->
+                    eventPublisher.publish(new InfoNotificationEvent(this, localeText.get(UpdateMessage.UPDATE_AVAILABLE),
+                            () -> eventPublisher.publish(new ShowAboutEvent(this))));
             case INSTALLATION_FINISHED -> platform.exit(3);
         }
     }

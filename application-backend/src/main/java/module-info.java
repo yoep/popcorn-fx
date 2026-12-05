@@ -42,5 +42,26 @@ module application.backend {
     exports com.github.yoep.popcorn.backend;
     exports com.github.yoep.popcorn.backend.media;
 
-    opens com.github.yoep.popcorn.backend.logging to ch.qos.logback.core, ch.qos.logback.classic, org.apache.logging.log4j;
+    opens com.github.yoep.popcorn.backend.adapters.player.listeners to org.junit.platform.commons;
+    opens com.github.yoep.popcorn.backend.adapters.torrent to org.junit.platform.commons;
+    opens com.github.yoep.popcorn.backend.controls to org.junit.platform.commons;
+    opens com.github.yoep.popcorn.backend.events to org.junit.platform.commons;
+    opens com.github.yoep.popcorn.backend.info to org.junit.platform.commons;
+    opens com.github.yoep.popcorn.backend.lib to org.junit.platform.commons;
+    opens com.github.yoep.popcorn.backend.loader to org.junit.platform.commons;
+    opens com.github.yoep.popcorn.backend.logging to ch.qos.logback.core, ch.qos.logback.classic, org.apache.logging.log4j, org.junit.platform.commons;
+    opens com.github.yoep.popcorn.backend.media to org.junit.platform.commons;
+    opens com.github.yoep.popcorn.backend.media.favorites to org.junit.platform.commons;
+    opens com.github.yoep.popcorn.backend.media.providers to org.junit.platform.commons;
+    opens com.github.yoep.popcorn.backend.media.tracking to org.junit.platform.commons;
+    opens com.github.yoep.popcorn.backend.media.watched to org.junit.platform.commons;
+    opens com.github.yoep.popcorn.backend.player to org.junit.platform.commons;
+    opens com.github.yoep.popcorn.backend.playlists to org.junit.platform.commons;
+    opens com.github.yoep.popcorn.backend.services to org.junit.platform.commons;
+    opens com.github.yoep.popcorn.backend.settings to org.junit.platform.commons;
+    opens com.github.yoep.popcorn.backend.stream to org.junit.platform.commons;
+    opens com.github.yoep.popcorn.backend.subtitles to org.junit.platform.commons;
+    opens com.github.yoep.popcorn.backend.torrent to org.junit.platform.commons;
+    opens com.github.yoep.popcorn.backend.updater to org.junit.platform.commons;
+    opens com.github.yoep.popcorn.backend.utils to org.junit.platform.commons;
 }

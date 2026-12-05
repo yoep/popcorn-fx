@@ -20,4 +20,5 @@ assets/windows/vlc/vlc-*/
 
 **/*.iml
 **/*.torrent
+!popcorn-fx-core/test/*.torrent
 **/*.log

@@ -1,6 +1,6 @@
 use crate::core::stream;
 use crate::core::stream::{
-    Error, FxStream, StreamEvent, StreamState, StreamStats, StreamingResource,
+    Error, FxStream, Result, StreamEvent, StreamState, StreamStats, StreamingResource,
 };
 use crate::core::torrents::{Torrent, TorrentManager};
 use async_trait::async_trait;
@@ -34,14 +34,14 @@ impl TorrentStreamingResource {
         filename: impl AsRef<str>,
         torrent: Box<dyn Torrent>,
         manager: Arc<dyn TorrentManager>,
-    ) -> Self {
+    ) -> Result<Self> {
         let preparation_pieces =
             InnerTorrentStreamingResource::preparation_pieces(&torrent, filename.as_ref()).await;
         let inner = Arc::new(InnerTorrentStreamingResource {
             filename: filename.as_ref().to_string(),
             torrent: Arc::from(torrent),
             state: RwLock::new(StreamState::Preparing),
-            preparing_pieces: Mutex::new(preparation_pieces),
+            preparing_pieces: Mutex::new(preparation_pieces?),
             callbacks: MultiThreadedCallback::new(),
             cancellation_token: Default::default(),
         });
@@ -52,7 +52,7 @@ impl TorrentStreamingResource {
             inner_main.run(receiver, manager).await;
         });
 
-        Self { inner }
+        Ok(Self { inner })
     }
 }
 
@@ -161,11 +161,18 @@ impl InnerTorrentStreamingResource {
         }
     }
 
-    async fn preparation_pieces(torrent: &Box<dyn Torrent>, filename: &str) -> Vec<PieceIndex> {
+    async fn preparation_pieces(
+        torrent: &Box<dyn Torrent>,
+        filename: &str,
+    ) -> Result<Vec<PieceIndex>> {
         let file = match torrent.file_by_name(filename).await {
             None => {
-                warn!("Unable to find file {} within torrent", filename);
-                return Vec::new();
+                warn!(
+                    "Unable to prepare pieces for torrent {}, torrent file {} not found",
+                    torrent.handle(),
+                    filename
+                );
+                return Err(Error::NotFound(filename.to_string()));
             }
             Some(file) => file,
         };
@@ -201,7 +208,7 @@ impl InnerTorrentStreamingResource {
             warn!("Unable to prepare stream, pieces to prepare couldn't be determined");
         }
 
-        pieces.into_iter().unique().collect()
+        Ok(pieces.into_iter().unique().collect())
     }
 
     /// Prepare the initial pieces required for the torrent stream to be able to start.
@@ -355,7 +362,8 @@ mod tests {
                 Box::new(torrent),
                 Arc::new(torrent_manager),
             )
-            .await;
+            .await
+            .expect("expected the stream resource to have been created");
 
             let result = stream.filename();
 
@@ -390,7 +398,8 @@ mod tests {
                 Box::new(torrent),
                 Arc::new(torrent_manager),
             )
-            .await;
+            .await
+            .expect("expected the stream resource to have been created");
 
             // subscribe to the stream events
             let mut receiver = stream.subscribe();
@@ -432,7 +441,8 @@ mod tests {
                 Box::new(torrent),
                 Arc::new(torrent_manager),
             )
-            .await;
+            .await
+            .expect("expected the stream resource to have been created");
 
             // subscribe to the stream events
             let mut receiver = stream.subscribe();
@@ -497,7 +507,8 @@ mod tests {
                 Box::new(torrent),
                 Arc::new(torrent_manager),
             )
-            .await;
+            .await
+            .expect("expected the stream resource to have been created");
 
             // subscribe to stream events
             let mut receiver = stream.subscribe();
@@ -556,7 +567,8 @@ mod tests {
                 Box::new(torrent),
                 Arc::new(torrent_manager),
             )
-            .await;
+            .await
+            .expect("expected the stream resource to have been created");
 
             // subscribe to stream events
             let mut receiver = stream.subscribe();
@@ -629,7 +641,48 @@ mod tests {
             let result =
                 InnerTorrentStreamingResource::preparation_pieces(&torrent, filename).await;
 
-            assert_eq!(expected_result, result);
+            assert_eq!(Ok(expected_result), result);
+        }
+
+        #[tokio::test]
+        async fn test_file_not_found() {
+            init_logger!();
+            let filename = "unknown.mp4";
+            let mut torrent = MockTorrent::new();
+            torrent.expect_handle().return_const(TorrentHandle::new());
+            torrent.expect_file_by_name().returning(|_| None);
+            let torrent: Box<dyn Torrent> = Box::new(torrent);
+
+            let result =
+                InnerTorrentStreamingResource::preparation_pieces(&torrent, filename).await;
+
+            assert_eq!(Err(Error::NotFound(filename.to_string())), result);
+        }
+    }
+
+    mod new {
+        use super::*;
+
+        #[tokio::test]
+        async fn test_file_not_found() {
+            init_logger!();
+            let filename = "unknown.mp4";
+            let mut torrent = MockTorrent::new();
+            torrent.expect_handle().return_const(TorrentHandle::new());
+            torrent.expect_file_by_name().returning(|_| None);
+            let torrent_manager = MockTorrentManager::new();
+
+            let result = TorrentStreamingResource::new(
+                filename,
+                Box::new(torrent),
+                Arc::new(torrent_manager),
+            )
+            .await;
+
+            match result {
+                Err(e) => assert_eq!(Error::NotFound(filename.to_string()), e),
+                Ok(stream) => panic!("expected Error::NotFound, but got {:?} instead", stream),
+            }
         }
     }
 

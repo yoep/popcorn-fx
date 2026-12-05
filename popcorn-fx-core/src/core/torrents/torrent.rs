@@ -85,7 +85,7 @@ impl Torrent for fx_torrent::Torrent {
         self.files()
             .await
             .into_iter()
-            .find(|e| normalize_filename(e.info.filename().as_str()) == normalized_name)
+            .find(|e| normalize_filename(e.filename()) == normalized_name)
     }
 
     async fn largest_file(&self) -> Option<fx_torrent::File> {
@@ -394,6 +394,80 @@ mod test {
             },
             priority: Default::default(),
             pieces: 0..100,
+        }
+    }
+
+    mod file_by_name {
+        use super::*;
+        use crate::assert_timeout;
+        use crate::testing::test_resource_filepath;
+        use fx_torrent::{FxSession, SessionConfig};
+        use std::time::Duration;
+        use tempfile::{tempdir, TempDir};
+
+        #[tokio::test]
+        async fn test_single_file_torrent() {
+            init_logger!();
+            let filename = "debian-11.6.0-amd64-netinst.iso";
+            let (torrent, _session, _temp_dir) = create_fx_torrent("single-file.torrent").await;
+
+            let result = Torrent::file_by_name(&torrent, filename)
+                .await
+                .expect("expected the torrent file to have been found");
+
+            assert_eq!(filename, result.filename());
+        }
+
+        #[tokio::test]
+        async fn test_multi_file_torrent() {
+            init_logger!();
+            let filename = "Lorem.Ipsum.mp4";
+            let (torrent, _session, _temp_dir) = create_fx_torrent("multi-file.torrent").await;
+
+            let result = Torrent::file_by_name(&torrent, filename)
+                .await
+                .expect("expected the torrent file to have been found");
+
+            assert_eq!(filename, result.filename());
+        }
+
+        #[tokio::test]
+        async fn test_unknown_file() {
+            init_logger!();
+            let (torrent, _session, _temp_dir) = create_fx_torrent("single-file.torrent").await;
+
+            let result = Torrent::file_by_name(&torrent, "unknown.mp4").await;
+
+            assert_eq!(None, result);
+        }
+
+        /// Create a real torrent from the given test resource, as the mock torrent
+        /// doesn't cover the file lookup logic.
+        /// The returned session and temp directory need to be kept alive during the test.
+        async fn create_fx_torrent(resource: &str) -> (fx_torrent::Torrent, FxSession, TempDir) {
+            let temp_dir = tempdir().unwrap();
+            let session = FxSession::builder()
+                .config(
+                    SessionConfig::builder()
+                        .client_name("test")
+                        .path(temp_dir.path())
+                        .build(),
+                )
+                .build()
+                .expect("expected the session to have been created");
+            let uri = test_resource_filepath(resource);
+            let torrent = session
+                .add_torrent_from_uri(uri.to_str().unwrap(), TorrentFlags::Metadata)
+                .await
+                .expect("expected the torrent to have been added");
+
+            assert_timeout!(
+                Duration::from_secs(2),
+                !torrent.files().await.is_empty(),
+                "expected the torrent files to have been created"
+            );
+
+            (torrent, session, temp_dir)
         }
     }
 }

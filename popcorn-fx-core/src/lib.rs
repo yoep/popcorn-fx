@@ -1,5 +1,5 @@
 /// The current application version of Popcorn FX.
-pub const VERSION: &str = "0.10.1";
+pub const VERSION: &str = "0.10.2";
 
 #[cfg(test)]
 #[macro_use]

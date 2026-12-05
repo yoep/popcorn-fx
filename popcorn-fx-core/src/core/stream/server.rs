@@ -495,7 +495,7 @@ impl StreamServerContext {
                 response.send(self.streams.get(&filename).cloned());
             }
             StreamServerCommand::StartStream { resource, response } => {
-                response.send(self.start_stream(resource))
+                response.send(self.start_stream(resource).await)
             }
             StreamServerCommand::StopStream { filename, response } => {
                 response.send(self.stop_stream(&filename).await)
@@ -546,17 +546,13 @@ impl StreamServerContext {
         }
     }
 
-    fn start_stream(&mut self, resource: Arc<dyn StreamingResource>) -> Result<ServerStream> {
-        // if the stream already exists, return the existing stream data
-        if let Some(stream) = self.streams.get(resource.filename()) {
-            let url = self.build_url(stream.filename())?;
-            return Ok(ServerStream {
-                url,
-                filename: stream.filename().to_string(),
-            });
+    async fn start_stream(&mut self, resource: Arc<dyn StreamingResource>) -> Result<ServerStream> {
+        let filename = resource.filename().to_string();
+        if self.streams.contains_key(&filename) {
+            resource.stop().await;
+            return Err(Error::AlreadyExists(filename));
         }
 
-        let filename = resource.filename().to_string();
         let url = self.build_url(&filename)?;
 
         debug!("Stream server added {}", filename);
@@ -786,6 +782,44 @@ mod tests {
             .await;
 
             assert_eq!(expected_result, result.replace("\r\n", "\n"))
+        }
+    }
+
+    mod start_stream {
+        use super::*;
+        use crate::core::stream::tests::MockStreamingResource;
+
+        #[tokio::test]
+        async fn test_already_exists() {
+            init_logger!();
+            let filename = "FooBar.mkv";
+            let server = StreamServer::new().await.unwrap();
+            let mut existing_resource = create_resource(filename);
+            existing_resource.expect_stop().times(0);
+            server
+                .start_stream(existing_resource)
+                .await
+                .expect("expected the stream to have started");
+            let mut duplicate_resource = create_resource(filename);
+            duplicate_resource.expect_stop().times(1).return_const(());
+
+            let result = server.start_stream(duplicate_resource).await;
+
+            assert_eq!(Err(Error::AlreadyExists(filename.to_string())), result);
+            assert_eq!(
+                Ok(StreamState::Streaming),
+                server.state(filename).await,
+                "expected the existing stream to still be present"
+            );
+        }
+
+        fn create_resource(filename: &str) -> MockStreamingResource {
+            let mut resource = MockStreamingResource::new();
+            resource
+                .expect_filename()
+                .return_const(filename.to_string());
+            resource.expect_state().return_const(StreamState::Streaming);
+            resource
         }
     }
 

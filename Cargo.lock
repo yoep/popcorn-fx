@@ -2394,7 +2394,7 @@ checksum = "f6b464fbc74e149a392436b17d523f769e057cb6877f6a5c4618bc6f11800548"
 
 [[package]]
 name = "popcorn-fx"
-version = "0.10.1"
+version = "0.10.2"
 dependencies = [
  "async-trait",
  "byteorder",
@@ -2429,7 +2429,7 @@ dependencies = [
 
 [[package]]
 name = "popcorn-fx-bootstrap"
-version = "0.10.1"
+version = "0.10.2"
 dependencies = [
  "directories",
  "log",
@@ -2446,7 +2446,7 @@ dependencies = [
 
 [[package]]
 name = "popcorn-fx-core"
-version = "0.10.1"
+version = "0.10.2"
 dependencies = [
  "async-trait",
  "axum",
@@ -2485,7 +2485,7 @@ dependencies = [
 
 [[package]]
 name = "popcorn-fx-logging"
-version = "0.10.1"
+version = "0.10.2"
 dependencies = [
  "log",
  "log4rs",
@@ -2495,7 +2495,7 @@ dependencies = [
 
 [[package]]
 name = "popcorn-fx-opensubtitles"
-version = "0.10.1"
+version = "0.10.2"
 dependencies = [
  "async-trait",
  "derive_more 2.1.1",
@@ -2514,7 +2514,7 @@ dependencies = [
 
 [[package]]
 name = "popcorn-fx-platform"
-version = "0.10.1"
+version = "0.10.2"
 dependencies = [
  "core-foundation 0.10.1",
  "futures",
@@ -2532,7 +2532,7 @@ dependencies = [
 
 [[package]]
 name = "popcorn-fx-players"
-version = "0.10.1"
+version = "0.10.2"
 dependencies = [
  "async-trait",
  "chbs",
@@ -2571,7 +2571,7 @@ dependencies = [
 
 [[package]]
 name = "popcorn-fx-trakt"
-version = "0.10.1"
+version = "0.10.2"
 dependencies = [
  "async-trait",
  "axum",
@@ -3337,9 +3337,9 @@ dependencies = [
 
 [[package]]
 name = "serde_json"
-version = "1.0.154"
+version = "1.0.157"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e7e9cc8b1b85264074fbcc02a88680c4096b1e47df8f739dceb03bf482f04bd6"
+checksum = "debc07d7854b58dfc9e9b75c1ed833dbc8fa7e5a1458fc0c7e33d217567eb9cc"
 dependencies = [
  "itoa",
  "memchr",
